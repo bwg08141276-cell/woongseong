@@ -13,11 +13,12 @@ function localStore() {
   const all = id => (db.comments[id] ??= []);
   return {
     async counts() { return structuredClone(db.posts); },
+    async count(id) { return { ...db.posts[id] }; },
     async bump(id, key, by) { const p = (db.posts[id] ??= {}); p[key] = (p[key] || 0) + by; save(); },
-    async comments(id, after = 0) {
-      const items = all(id).slice(after, after + PAGE);
-      const next = after + items.length;
-      return { items: structuredClone(items), next: next < all(id).length ? next : null };
+    async comments(id, after) {
+      const from = after ?? 0, items = all(id).slice(from, from + PAGE);
+      const last = from + items.length;
+      return { items: structuredClone(items), last, more: last < all(id).length };
     },
     async add(id, text, to, who) {
       const c = { id: 'v' + Date.now(), text, to, who, at: Date.now(), up: 0, down: 0 };
@@ -44,13 +45,15 @@ async function fireStore() {
       (await F.getDocs(F.query(F.collection(db, 'posts'), F.limit(100)))).forEach(d => { out[d.id] = d.data(); });
       return out;
     },
+    async count(id) { return (await F.getDoc(post(id))).data() || {}; },
     async bump(id, key, by) { await F.setDoc(post(id), bumpData(key, by), { merge: true }); },
     async comments(id, after = null) {
       const q = [F.orderBy('createdAt'), ...(after ? [F.startAfter(after)] : []), F.limit(PAGE)];
       const { docs } = await F.getDocs(F.query(list(id), ...q));
       return {
         items: docs.map(d => { const v = d.data(); return { id: d.id, text: v.text, to: v.to, who: v.who, up: v.up, down: v.down, at: v.createdAt.toMillis() }; }),
-        next: docs.length === PAGE ? docs.at(-1) : null,
+        last: docs.at(-1) ?? after,
+        more: docs.length === PAGE,
       };
     },
     async add(id, text, to, who) {

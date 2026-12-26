@@ -1,6 +1,6 @@
 import { BOARDS, POSTS } from './posts.js?v=3';
 import { COMMENT_MAX, WAIT_SECONDS } from './config.js';
-import { store, isPreview } from './store.js?v=4';
+import { store, isPreview } from './store.js?v=5';
 
 const $ = id => document.getElementById(id);
 const num = n => n.toLocaleString('ko-KR');
@@ -45,7 +45,7 @@ for (const p of POSTS) p.list = readComments(p);
 
 /* ---------- 상태 ---------- */
 let counts = {};            // 방문자들이 더한 숫자 { 글id: {up, down, n, v, s1u, s1d…} }
-let view = { post: null, visitors: [], next: null, state: 'loading', to: null };
+let view = { post: null, visitors: [], last: null, more: false, state: 'loading', to: null };
 let busy = false;
 const added = (id, key) => Math.max(0, counts[id]?.[key] || 0);
 const total = p => p.댓글수 + added(p.id, 'n');
@@ -172,7 +172,7 @@ function drawComments() {
     $('list').replaceChildren(...rows);
   }
   for (const s of ['old', 'best']) $(s).setAttribute('aria-pressed', me.sort === s);
-  $('load').hidden = !(view.next || view.state === 'error');
+  $('load').hidden = !(view.more || view.state === 'error');
   $('load').textContent = view.state === 'error' ? '새 댓글을 못 불러왔어요. 다시 시도' : '댓글 더 보기';
 }
 function drawForm() { $('left').textContent = `${$('text').value.length}/${COMMENT_MAX}`; }
@@ -200,16 +200,33 @@ function reveal(id) {
 async function loadComments() {
   const p = view.post, v = view;
   try {
-    const db = await store;
-    const r = await db.comments(p.id, v.next ?? undefined);
+    const r = await (await store).comments(p.id, v.last);
     if (v !== view) return;
-    const have = new Set(v.visitors.map(c => c.id));
-    v.visitors.push(...r.items.filter(c => !have.has(c.id)));
-    v.visitors.sort((a, b) => a.at - b.at);
-    v.next = r.next; v.state = 'ok';
+    const got = new Set(r.items.map(c => c.id));
+    v.visitors = [...v.visitors.filter(c => !got.has(c.id)), ...r.items].sort((a, b) => a.at - b.at);
+    v.last = r.last; v.more = r.more; v.state = 'ok';
   } catch { if (v !== view) return; v.state = 'error'; }
   drawComments();
 }
+/* 글을 보고 있는 동안 다른 사람이 단 댓글과 추천을 가져와요.
+   무료 사용량을 아끼려고 숫자만 먼저 보고, 댓글이 늘었을 때만 새 댓글을 불러와요 */
+const LIVE_SECONDS = 20;
+async function live() {
+  const v = view, p = v.post;
+  if (document.hidden) return;
+  if (!p) return refresh();
+  if (busy || voting.size) return;
+  try {
+    const got = await (await store).count(p.id);
+    if (v !== view || busy || voting.size) return;
+    const before = counts[p.id]?.n || 0;
+    counts[p.id] = got;
+    drawVotes(); drawComments();
+    if ((got.n || 0) > before && !v.more) loadComments();
+  } catch {}
+}
+setInterval(live, LIVE_SECONDS * 1000);
+document.addEventListener('visibilitychange', live);
 
 /* ---------- 화면 이동: 주소 뒤의 #글이름, #게시판이름 ---------- */
 let shown = null;
@@ -226,7 +243,7 @@ function route() {
   drawTabs(p ? p.게시판 : board);
   document.title = p ? p.제목 + ' - 웅성웅성' : '웅성웅성';
   if (!p) { view = { post: null }; drawList(board); scrollTo(0, at[key] || 0); refresh(); return; }
-  view = { post: p, visitors: [], next: null, state: 'loading', to: null };
+  view = { post: p, visitors: [], last: null, more: false, state: 'loading', to: null };
   $('text').value = me.drafts[p.id] || ''; inReply('replyText').value = '';
   drawPost(p); drawVotes(); drawComments(); drawForm(); scrollTo(0, 0);
   loadComments(); refresh(); see(p);
