@@ -137,13 +137,11 @@ function commentRow(p, c, root) {
     const b = el('button', { type: 'button', textContent: `${label} ${num(n)}`, onclick: () => voteComment(p, c, side) });
     b.setAttribute('aria-pressed', mine === side); return b;
   };
-  return el('li', { className: root ? 're' : '' },
+  return el('li', { id: 'c-' + c.id, className: root ? 're' : '' },
     el('div', { className: 'who' }, el('b', { textContent: c.name }), c.when),
     el('p', { textContent: c.text }),
     el('div', { className: 'act' }, btn('up', '추천', plus('up', 'u')), btn('down', '비추천', plus('down', 'd')),
-      el('button', { type: 'button', textContent: '답글', onclick: () => {
-        view.to = { id: (root || c).id, name: c.name }; drawForm(); $('text').focus();
-      } })));
+      el('button', { type: 'button', textContent: '답글', onclick: () => openReply(c, root || c) })));
 }
 function drawComments() {
   const p = view.post; if (!p) return;
@@ -155,15 +153,43 @@ function drawComments() {
   const roots = all.filter(c => !c.to || !ids.has(c.to));
   const score = c => (c.seed ? c.up + added(p.id, c.id + 'u') - c.down - added(p.id, c.id + 'd') : c.up - c.down);
   if (me.sort === 'best') roots.sort((a, b) => score(b) - score(a));
-  $('list').replaceChildren(...roots.flatMap(c => [commentRow(p, c), ...all.filter(r => r.to === c.id).map(r => commentRow(p, r, c))]));
+  const rows = roots.flatMap(c => [commentRow(p, c), ...all.filter(r => r.to === c.id).map(r => commentRow(p, r, c))]);
+  const spot = view.to ? rows.findIndex(li => li.id === 'c-' + view.to.at) : -1;
+  if (spot >= 0 && reply.parentNode === $('list')) {
+    // 답글을 쓰는 중이면 입력칸은 그대로 두고 앞뒤만 새로 그려요 (키보드가 내려가지 않게)
+    while (reply.previousSibling) reply.previousSibling.remove();
+    while (reply.nextSibling) reply.nextSibling.remove();
+    reply.before(...rows.slice(0, spot + 1));
+    reply.after(...rows.slice(spot + 1));
+  } else {
+    if (spot >= 0) rows.splice(spot + 1, 0, reply);
+    $('list').replaceChildren(...rows);
+  }
   for (const s of ['old', 'best']) $(s).setAttribute('aria-pressed', me.sort === s);
   $('load').hidden = !(view.next || view.state === 'error');
   $('load').textContent = view.state === 'error' ? '새 댓글을 못 불러왔어요. 다시 시도' : '댓글 더 보기';
 }
-function drawForm() {
-  $('to').textContent = view.to ? view.to.name + '에게 답글' : '익명으로 댓글 쓰기';
-  $('cancel').hidden = !view.to;
-  $('left').textContent = `${$('text').value.length}/${COMMENT_MAX}`;
+function drawForm() { $('left').textContent = `${$('text').value.length}/${COMMENT_MAX}`; }
+
+/* 답글 입력칸: 누른 댓글 바로 아래에 열려요 */
+const reply = $('reply');
+const inReply = id => reply.querySelector('#' + id);   // 입력칸이 화면에서 빠져 있을 때도 찾기
+reply.remove();
+function openReply(c, root) {
+  if (view.to?.at === c.id) return closeReply();   // 한 번 더 누르면 닫기
+  view.to = { id: root.id, at: c.id };
+  reply.remove();
+  inReply('replyTo').textContent = c.name + '에게 답글';
+  drawComments();
+  inReply('replyText').focus({ preventScroll: true });
+  reply.scrollIntoView({ block: 'nearest' });
+}
+function closeReply() { view.to = null; drawComments(); }
+function reveal(id) {
+  const li = $('c-' + id);
+  if (!li) return;
+  li.classList.add('new');
+  li.scrollIntoView({ block: 'center' });
 }
 async function loadComments() {
   const p = view.post, v = view;
@@ -195,7 +221,7 @@ function route() {
   document.title = p ? p.제목 + ' - 웅성웅성' : '웅성웅성';
   if (!p) { view = { post: null }; drawList(board); scrollTo(0, at[key] || 0); refresh(); return; }
   view = { post: p, visitors: [], next: null, state: 'loading', to: null };
-  $('text').value = me.drafts[p.id] || '';
+  $('text').value = me.drafts[p.id] || ''; inReply('replyText').value = '';
   drawPost(p); drawVotes(); drawComments(); drawForm(); scrollTo(0, 0);
   loadComments(); refresh(); see(p);
 }
@@ -221,28 +247,34 @@ async function refresh() {
 for (const s of ['up', 'down']) $(s).onclick = () => votePost(view.post, s);
 for (const s of ['old', 'best']) $(s).onclick = () => { me.sort = s; remember(); drawComments(); };
 $('load').onclick = loadComments;
-$('cancel').onclick = () => { view.to = null; drawForm(); };
+inReply('cancel').onclick = closeReply;
+inReply('replyText').maxLength = COMMENT_MAX;
 $('text').maxLength = COMMENT_MAX;
 $('text').oninput = () => { me.drafts[view.post.id] = $('text').value; remember(); drawForm(); };
-$('form').onsubmit = async e => {
-  e.preventDefault();
-  const v = view, p = v.post, text = $('text').value.trim();
+async function send(box, button, to) {
+  const v = view, p = v.post, text = box.value.trim();
   if (!text || busy) return;
   const wait = Math.ceil(WAIT_SECONDS - (Date.now() - me.lastAt) / 1000);
   if (wait > 0) return toast(`${wait}초 뒤에 또 쓸 수 있어요.`);
-  busy = true; $('send').disabled = true;
+  busy = true; button.disabled = true;
   try {
-    const c = await (await store).add(p.id, text, v.to?.id ?? null);
+    const c = await (await store).add(p.id, text, to);
     (counts[p.id] ??= {}).n = (counts[p.id].n || 0) + 1;
-    me.lastAt = Date.now(); delete me.drafts[p.id]; remember();
+    me.lastAt = Date.now();
+    if (!to) delete me.drafts[p.id];
+    remember();
     if (v === view) {
-      v.visitors.push(c); v.to = null; $('text').value = '';
-      drawComments(); drawForm();
+      v.visitors.push(c);
+      if (to) v.to = null;
+      box.value = ''; box.blur();
+      drawComments(); drawForm(); reveal(c.id);
     }
-    toast('댓글을 달았어요.');
-  } catch { toast('댓글을 못 달았어요. 쓴 글은 그대로 있으니 다시 눌러 주세요.'); }
-  busy = false; $('send').disabled = false;
-};
+    toast(to ? '답글을 달았어요.' : '댓글을 달았어요.');
+  } catch { toast('못 달았어요. 쓴 글은 그대로 있으니 다시 눌러 주세요.'); }
+  busy = false; button.disabled = false;
+}
+$('form').onsubmit = e => { e.preventDefault(); send($('text'), $('send'), null); };
+inReply('replyForm').onsubmit = e => { e.preventDefault(); send(inReply('replyText'), inReply('replySend'), view.to.id); };
 
 $('preview').hidden = !isPreview;
 addEventListener('hashchange', route);
