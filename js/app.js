@@ -1,4 +1,4 @@
-import { BOARDS, POSTS } from './posts.js?v=21';
+import { BOARDS, POSTS } from './posts.js?v=22';
 import { COMMENT_MAX, WAIT_SECONDS } from './config.js';
 import { store, isPreview } from './store.js?v=7';
 
@@ -97,9 +97,12 @@ function drawTabs(cur) {
     return a;
   }));
 }
+// posts.js의 '올린때'부터 24시간 동안만 [NEW]가 붙어요.
+const isNew = p => { const age = Date.now() - Date.parse(p.올린때); return age >= 0 && age < 24 * 3600000; };
+const newTag = p => isNew(p) ? el('em', { className: 'new', textContent: '[NEW]' }) : null;
 function postRow(p, showBoard) {
   return el('li', {}, el('a', { href: '#' + p.id },
-    el('span', { className: 'row-title' }, p.제목, p.사진 ? el('i', { textContent: '사진' }) : null, el('b', { textContent: num(total(p)) })),
+    el('span', { className: 'row-title' }, newTag(p), p.제목, p.사진 ? el('i', { textContent: '사진' }) : null, el('b', { textContent: num(total(p)) })),
     el('span', { className: 'row-meta' },
       showBoard ? el('span', { textContent: BOARDS[p.게시판] }) : null,
       el('span', { textContent: p.날짜 + ' ' + p.시각 }),
@@ -118,7 +121,7 @@ function drawList(board) {
 /* ---------- 글 화면 ---------- */
 function drawPost(p) {
   $('cat').textContent = BOARDS[p.게시판]; $('cat').href = '#' + p.게시판;
-  $('title').replaceChildren(...(p.인기글 ? [el('em', { textContent: '[HOT]' })] : []), p.제목);
+  $('title').replaceChildren(...[newTag(p) || (p.인기글 ? el('em', { textContent: '[HOT]' }) : null)].filter(Boolean), p.제목);
   $('body').replaceChildren(...p.본문.trim().split(/\n\s*\n/).map(part =>
     part.trim() === '[사진]' && p.사진 ? el('img', { src: p.사진, alt: '본문에 첨부된 사진' }) : el('p', { textContent: part.trim() })));
   $('more').replaceChildren(...POSTS.filter(x => x !== p && x.게시판 === p.게시판)
