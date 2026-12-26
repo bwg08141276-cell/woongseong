@@ -7,7 +7,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isAdmin() {
-      return request.auth != null && request.auth.uid == "여기에_관리자_UID";
+      return request.auth != null && request.auth.uid == "t1eN3osuw6dsVlbHDyEPiNiDzUh1";
     }
 
     // 글마다 숫자 모음: up 추천, down 비추천, n 댓글 수, v 조회 수, s3u·s3d = 3번 댓글의 추천·비추천
