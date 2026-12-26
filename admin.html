@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>웅성웅성 관리자</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/style.css">
+</head><body>
+<header><div class="in"><a href="./"><svg class="logo" viewBox="0 0 174 42" role="img" aria-label="웅성웅성">
+<path class="b2" d="M27 13h11a7 7 0 0 1 7 7v8a7 7 0 0 1-7 7v6l-7-6h-4a7 7 0 0 1-7-7v-8a7 7 0 0 1 7-7z"/>
+<path class="b1" d="M8 2h18a8 8 0 0 1 8 8v9a8 8 0 0 1-8 8H16l-8 7v-7a8 8 0 0 1-8-8v-9a8 8 0 0 1 8-8z"/>
+<path class="eye" d="M12 11v6M22 11v6"/>
+<g class="ink"><g id="ws"><circle cx="65" cy="8" r="5.200"/><path d="M52 18.500h26M65 18.500v7"/><circle cx="65" cy="33" r="5.500"/><path d="M92 4q-.5 8.500-7 14M92 4q.5 8.500 7 14M101.500 10.500h6M107.500 3v19"/><circle cx="99" cy="33" r="5.500"/></g><use href="#ws" x="63"/></g></svg></a></div></header>
+<main class="in">
+<form id="login" class="login" hidden><h1>관리자 로그인</h1>
+<label for="email">이메일</label><input id="email" type="email" autocomplete="username" required>
+<label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="current-password" required>
+<button>로그인</button></form>
+<section id="panel" hidden><div class="panel-top"><h1>새로 달린 댓글</h1><button type="button" id="out">로그아웃</button></div><ul id="all"></ul></section>
+<p id="msg" class="empty">불러오는 중이에요.</p>
+</main>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="js/admin.js"></script>
+</body></html>

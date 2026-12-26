@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>웅성웅성</title>
+<meta name="description" content="지금 다들 웅성웅성하는 이야기">
+<meta property="og:image" content="https://bwg08141276-cell.github.io/woongseong/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="웅성웅성">
+<meta property="og:description" content="지금 다들 웅성웅성하는 이야기">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="css/style.css">
+</head><body>
+<header><div class="in"><a href="#hot"><svg class="logo" viewBox="0 0 174 42" role="img" aria-label="웅성웅성">
+<path class="b2" d="M27 13h11a7 7 0 0 1 7 7v8a7 7 0 0 1-7 7v6l-7-6h-4a7 7 0 0 1-7-7v-8a7 7 0 0 1 7-7z"/>
+<path class="b1" d="M8 2h18a8 8 0 0 1 8 8v9a8 8 0 0 1-8 8H16l-8 7v-7a8 8 0 0 1-8-8v-9a8 8 0 0 1 8-8z"/>
+<path class="eye" d="M12 11v6M22 11v6"/>
+<g class="ink"><g id="ws"><circle cx="65" cy="8" r="5.200"/><path d="M52 18.500h26M65 18.500v7"/><circle cx="65" cy="33" r="5.500"/><path d="M92 4q-.5 8.500-7 14M92 4q.5 8.500 7 14M101.500 10.500h6M107.500 3v19"/><circle cx="99" cy="33" r="5.500"/></g><use href="#ws" x="63"/></g></svg></a></div></header>
+<nav aria-label="게시판"><div class="in" id="tabs"></div></nav>
+<div id="preview" hidden><div class="in">미리보기예요. 댓글과 추천이 이 기기에만 저장돼요.</div></div>
+<main>
+<section id="listView"><ul class="in rows" id="rows"></ul></section>
+<section id="postView" hidden>
+<div class="in head"><p><a id="cat"></a></p><h1 id="title"></h1><p class="meta" id="meta"></p></div>
+<div class="in" id="body"></div>
+<div class="in vote"><button type="button" id="up" aria-pressed="false">추천<b></b></button><button type="button" id="down" aria-pressed="false">비추천<b></b></button></div>
+<div class="bar"><h2>댓글 <b id="count"></b></h2><div><button type="button" id="old" aria-pressed="true">등록순</button><button type="button" id="best" aria-pressed="false">추천순</button></div></div>
+<div class="in"><ul id="list"></ul><button type="button" id="load" hidden></button>
+<form id="form"><label for="text"><span id="to"></span><button type="button" id="cancel" hidden>답글 취소</button></label>
+<div><textarea id="text" placeholder="모두에게 보이는 댓글이에요. 개인정보는 쓰지 마세요."></textarea><button id="send">등록</button></div><p id="left"></p></form></div>
+<div class="more"><div class="in"><h2>다른 글</h2><ul class="rows" id="more"></ul></div></div>
+</section>
+</main>
+<footer><div class="in">등장하는 인물과 커뮤니티는 모두 가상입니다.</div></footer>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body></html>

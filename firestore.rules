@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// ===== 웅성웅성 게시판 보안 규칙 =====
+// 방문자: 댓글 읽기·쓰기, 추천·비추천 누르기만 가능 (남의 댓글 고치기·지우기 불가)
+// 관리자(아래 UID 계정): 댓글 지우기
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == "여기에_관리자_UID";
+    }
+
+    // 글마다 숫자 모음: up 추천, down 비추천, n 댓글 수, v 조회 수, s3u·s3d = 3번 댓글의 추천·비추천
+    // 한 번에 숫자 하나만, 1씩만 바꿀 수 있어요
+    match /posts/{post} {
+      function okKey(k) { return k is string && k.matches('^(up|down|n|v|s[0-9]{1,3}[ud])$'); }
+
+      allow read: if true;
+      allow create: if post.matches('^[a-z0-9-]{1,30}$')
+        && okKey(request.resource.data.last)
+        && request.resource.data.keys().hasOnly(['last', request.resource.data.last])
+        && request.resource.data[request.resource.data.last] == 1;
+      allow update: if okKey(request.resource.data.last)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['last', request.resource.data.last])
+        && request.resource.data[request.resource.data.last] >= 0
+        && (request.resource.data[request.resource.data.last] == resource.data.get(request.resource.data.last, 0) + 1
+          || (request.resource.data[request.resource.data.last] == resource.data.get(request.resource.data.last, 0) - 1
+            && (!(request.resource.data.last in ['n', 'v']) || isAdmin())));
+
+      match /comments/{id} {
+        allow get: if true;
+        allow list: if request.query.limit <= 50;
+        allow create: if request.resource.data.keys().hasOnly(['text', 'to', 'up', 'down', 'createdAt'])
+          && request.resource.data.keys().hasAll(['text', 'to', 'up', 'down', 'createdAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 300
+          && (request.resource.data.to == null || (request.resource.data.to is string && request.resource.data.to.size() <= 40))
+          && request.resource.data.up == 0 && request.resource.data.down == 0
+          && request.resource.data.createdAt == request.time
+          // 댓글 수(n)도 같이 1 올려야 해요
+          && getAfter(/databases/$(database)/documents/posts/$(post)).data.n
+             == (exists(/databases/$(database)/documents/posts/$(post)) ? get(/databases/$(database)/documents/posts/$(post)).data.get('n', 0) : 0) + 1;
+        allow update: if (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['up'])
+              && request.resource.data.up >= 0
+              && request.resource.data.up - resource.data.up in [1, -1])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['down'])
+              && request.resource.data.down >= 0
+              && request.resource.data.down - resource.data.down in [1, -1]);
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}
