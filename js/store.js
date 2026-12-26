@@ -19,8 +19,8 @@ function localStore() {
       const next = after + items.length;
       return { items: structuredClone(items), next: next < all(id).length ? next : null };
     },
-    async add(id, text, to) {
-      const c = { id: 'v' + Date.now(), text, to, at: Date.now(), up: 0, down: 0 };
+    async add(id, text, to, who) {
+      const c = { id: 'v' + Date.now(), text, to, who, at: Date.now(), up: 0, down: 0 };
       all(id).push(c); await this.bump(id, 'n', 1); return { ...c };
     },
     async voteComment(id, cid, key, by) { const c = all(id).find(x => x.id === cid); if (c) c[key] += by; save(); },
@@ -49,17 +49,23 @@ async function fireStore() {
       const q = [F.orderBy('createdAt'), ...(after ? [F.startAfter(after)] : []), F.limit(PAGE)];
       const { docs } = await F.getDocs(F.query(list(id), ...q));
       return {
-        items: docs.map(d => { const v = d.data(); return { id: d.id, text: v.text, to: v.to, up: v.up, down: v.down, at: v.createdAt.toMillis() }; }),
+        items: docs.map(d => { const v = d.data(); return { id: d.id, text: v.text, to: v.to, who: v.who, up: v.up, down: v.down, at: v.createdAt.toMillis() }; }),
         next: docs.length === PAGE ? docs.at(-1) : null,
       };
     },
-    async add(id, text, to) {
+    async add(id, text, to, who) {
       const ref = F.doc(list(id));
-      const batch = F.writeBatch(db);
-      batch.set(ref, { text, to, up: 0, down: 0, createdAt: F.serverTimestamp() });
-      batch.set(post(id), bumpData('n', 1), { merge: true });
-      await batch.commit();
-      return { id: ref.id, text, to, up: 0, down: 0, at: Date.now() };
+      const write = extra => {
+        const batch = F.writeBatch(db);
+        batch.set(ref, { text, to, up: 0, down: 0, createdAt: F.serverTimestamp(), ...extra });
+        batch.set(post(id), bumpData('n', 1), { merge: true });
+        return batch.commit();
+      };
+      try { await write({ who }); } catch (e) {
+        if (e.code !== 'permission-denied') throw e;
+        await write({}); who = undefined;   // 콘솔에 옛 규칙이 있으면 이름표 없이 저장
+      }
+      return { id: ref.id, text, to, who, up: 0, down: 0, at: Date.now() };
     },
     async voteComment(id, cid, key, by) { await F.updateDoc(F.doc(list(id), cid), { [key]: F.increment(by) }); },
   };

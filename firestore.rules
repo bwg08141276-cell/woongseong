@@ -30,11 +30,13 @@ service cloud.firestore {
       match /comments/{id} {
         allow get: if true;
         allow list: if request.query.limit <= 50;
-        allow create: if request.resource.data.keys().hasOnly(['text', 'to', 'up', 'down', 'createdAt'])
+        allow create: if request.resource.data.keys().hasOnly(['text', 'to', 'who', 'up', 'down', 'createdAt'])
           && request.resource.data.keys().hasAll(['text', 'to', 'up', 'down', 'createdAt'])
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 300
           && (request.resource.data.to == null || (request.resource.data.to is string && request.resource.data.to.size() <= 40))
+          // who: 같은 사람을 같은 익명 번호로 보여 주는 무작위 이름표
+          && (!('who' in request.resource.data) || (request.resource.data.who is string && request.resource.data.who.matches('^[0-9a-f]{16}$')))
           && request.resource.data.up == 0 && request.resource.data.down == 0
           && request.resource.data.createdAt == request.time
           // 댓글 수(n)도 같이 1 올려야 해요

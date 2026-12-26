@@ -1,6 +1,6 @@
 import { BOARDS, POSTS } from './posts.js?v=3';
 import { COMMENT_MAX, WAIT_SECONDS } from './config.js';
-import { store, isPreview } from './store.js';
+import { store, isPreview } from './store.js?v=4';
 
 const $ = id => document.getElementById(id);
 const num = n => n.toLocaleString('ko-KR');
@@ -13,7 +13,7 @@ const el = (tag, props = {}, ...kids) => {
 
 /* ---------- 이 기기가 기억하는 것: 누른 추천, 쓰다 만 댓글 ---------- */
 const KEY = 'woongseong-me';
-let me = { votes: {}, seen: {}, drafts: {}, sort: 'old', lastAt: 0 };
+let me = { votes: {}, seen: {}, drafts: {}, ids: {}, sort: 'old', lastAt: 0 };
 try { me = { ...me, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch {} };
 
@@ -147,7 +147,13 @@ function drawComments() {
   const p = view.post; if (!p) return;
   $('count').textContent = num(total(p));
   // 방문자 댓글은 원래 댓글 수 다음 번호부터 이어져요
-  view.visitors.forEach((c, i) => { c.name = '익명 ' + (p.댓글수 + i + 1); c.when = stamp(new Date(c.at)); });
+  // 같은 사람(who)은 한 글 안에서 같은 번호를 써요
+  const nums = new Map();
+  for (const c of view.visitors) {
+    const who = c.who || c.id;
+    if (!nums.has(who)) nums.set(who, p.댓글수 + nums.size + 1);
+    c.name = '익명 ' + nums.get(who); c.when = stamp(new Date(c.at));
+  }
   const all = [...p.list, ...view.visitors];
   const ids = new Set(all.map(c => c.id));
   const roots = all.filter(c => !c.to || !ids.has(c.to));
@@ -251,6 +257,10 @@ inReply('cancel').onclick = closeReply;
 inReply('replyText').maxLength = COMMENT_MAX;
 $('text').maxLength = COMMENT_MAX;
 $('text').oninput = () => { me.drafts[view.post.id] = $('text').value; remember(); drawForm(); };
+// 글마다 다른 무작위 이름표. 다른 글의 댓글과 같은 사람인지는 아무도 알 수 없어요
+function whoAmI(id) {
+  return (me.ids[id] ??= Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join(''));
+}
 async function send(box, button, to) {
   const v = view, p = v.post, text = box.value.trim();
   if (!text || busy) return;
@@ -258,7 +268,7 @@ async function send(box, button, to) {
   if (wait > 0) return toast(`${wait}초 뒤에 또 쓸 수 있어요.`);
   busy = true; button.disabled = true;
   try {
-    const c = await (await store).add(p.id, text, to);
+    const c = await (await store).add(p.id, text, to, whoAmI(p.id));
     (counts[p.id] ??= {}).n = (counts[p.id].n || 0) + 1;
     me.lastAt = Date.now();
     if (!to) delete me.drafts[p.id];
