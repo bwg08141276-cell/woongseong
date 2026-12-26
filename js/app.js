@@ -1,4 +1,4 @@
-import { BOARDS, POSTS } from './posts.js?v=10';
+import { BOARDS, POSTS } from './posts.js?v=11';
 import { COMMENT_MAX, WAIT_SECONDS } from './config.js';
 import { store, isPreview } from './store.js?v=7';
 
