@@ -211,10 +211,12 @@ async function loadComments() {
 /* 글을 보고 있는 동안 다른 사람이 단 댓글과 추천을 가져와요.
    무료 사용량을 아끼려고 숫자만 먼저 보고, 댓글이 늘었을 때만 새 댓글을 불러와요 */
 const LIVE_SECONDS = 20;
+const IDLE_MINUTES = 5;      // 이만큼 손대지 않으면 다시 만질 때까지 멈춰요
+let touchedAt = Date.now();
+for (const t of ['pointerdown', 'scroll', 'keydown']) addEventListener(t, () => { touchedAt = Date.now(); }, { passive: true });
 async function live() {
   const v = view, p = v.post;
-  if (document.hidden) return;
-  if (!p) return refresh();
+  if (!p || document.hidden || Date.now() - touchedAt > IDLE_MINUTES * 60000) return;
   if (busy || voting.size) return;
   try {
     const got = await (await store).count(p.id);
@@ -226,7 +228,11 @@ async function live() {
   } catch {}
 }
 setInterval(live, LIVE_SECONDS * 1000);
-document.addEventListener('visibilitychange', live);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  touchedAt = Date.now();
+  if (view.post) live(); else refresh();
+});
 
 /* ---------- 화면 이동: 주소 뒤의 #글이름, #게시판이름 ---------- */
 let shown = null;
