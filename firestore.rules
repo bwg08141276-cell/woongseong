@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // ===== 웅성웅성 게시판 보안 규칙 =====
-// 방문자: 댓글 읽기·쓰기, 추천·비추천 누르기만 가능 (남의 댓글 고치기·지우기 불가)
+// 방문자: 댓글 읽기·쓰기, 내 댓글 고치기, 추천·비추천 누르기만 가능 (남의 댓글 고치기·지우기 불가)
 // 관리자(아래 UID 계정): 댓글 지우기
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -30,13 +30,15 @@ service cloud.firestore {
       match /comments/{id} {
         allow get: if true;
         allow list: if request.query.limit <= 50;
-        allow create: if request.resource.data.keys().hasOnly(['text', 'to', 'who', 'up', 'down', 'createdAt'])
+        allow create: if request.resource.data.keys().hasOnly(['text', 'to', 'who', 'key', 'up', 'down', 'createdAt'])
           && request.resource.data.keys().hasAll(['text', 'to', 'up', 'down', 'createdAt'])
           && request.resource.data.text is string
           && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 300
           && (request.resource.data.to == null || (request.resource.data.to is string && request.resource.data.to.size() <= 40))
           // who: 같은 사람을 같은 익명 번호로 보여 주는 무작위 이름표
           && (!('who' in request.resource.data) || (request.resource.data.who is string && request.resource.data.who.matches('^[0-9a-f]{16}$')))
+          // key: 내 댓글을 고칠 때 쓰는 자물쇠
+          && (!('key' in request.resource.data) || (request.resource.data.key is string && request.resource.data.key.matches('^[0-9a-f]{64}$')))
           && request.resource.data.up == 0 && request.resource.data.down == 0
           && request.resource.data.createdAt == request.time
           // 댓글 수(n)도 같이 1 올려야 해요
@@ -47,7 +49,15 @@ service cloud.firestore {
               && request.resource.data.up - resource.data.up in [1, -1])
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['down'])
               && request.resource.data.down >= 0
-              && request.resource.data.down - resource.data.down in [1, -1]);
+              && request.resource.data.down - resource.data.down in [1, -1])
+          // 내 댓글 고치기: 자물쇠(key)에 맞는 열쇠를 가진 기기만
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'key', 'edited'])
+              && 'key' in resource.data
+              && request.resource.data.key is string && request.resource.data.key.matches('^[0-9a-f]{64}$')
+              && hashing.sha256(request.resource.data.key).toHexString().lower() == resource.data.key
+              && request.resource.data.edited == true
+              && request.resource.data.text is string
+              && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 300);
         allow delete: if isAdmin();
       }
     }

@@ -1,6 +1,6 @@
-import { BOARDS, POSTS } from './posts.js?v=3';
+import { BOARDS, POSTS } from './posts.js?v=7';
 import { COMMENT_MAX, WAIT_SECONDS } from './config.js';
-import { store, isPreview } from './store.js?v=5';
+import { store, isPreview } from './store.js?v=7';
 
 const $ = id => document.getElementById(id);
 const num = n => n.toLocaleString('ko-KR');
@@ -13,7 +13,7 @@ const el = (tag, props = {}, ...kids) => {
 
 /* ---------- 이 기기가 기억하는 것: 누른 추천, 쓰다 만 댓글 ---------- */
 const KEY = 'woongseong-me';
-let me = { votes: {}, seen: {}, drafts: {}, ids: {}, sort: 'old', lastAt: 0 };
+let me = { votes: {}, seen: {}, drafts: {}, ids: {}, keys: {}, sort: 'old', lastAt: 0 };
 try { me = { ...me, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch {}
 const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch {} };
 
@@ -33,8 +33,10 @@ function readComments(post) {
   }
   const [h, mi] = post.시각.split(':').map(Number);
   const [mon, day] = post.날짜.split('.').map(Number);
+  const hasWriter = out.some(c => c.name === '글쓴이');
   out.forEach((c, k) => {
-    const i = (parseInt(c.name.slice(2)) || k + 1) - 1;   // 익명 번호 순서대로 시간이 흘러요
+    // 익명 번호 순서대로 시간이 흘러요. 글쓴이가 끼어 있으면 위에서부터 차례로
+    const i = hasWriter ? k : (parseInt(c.name.slice(2)) || k + 1) - 1;
     const d = new Date(2026, mon - 1, day, h, mi + 2 + Math.floor(i * 1.4));
     c.when = stamp(d);
   });
@@ -138,10 +140,11 @@ function commentRow(p, c, root) {
     b.setAttribute('aria-pressed', mine === side); return b;
   };
   return el('li', { id: 'c-' + c.id, className: root ? 're' : '' },
-    el('div', { className: 'who' }, el('b', { textContent: c.name }), c.when),
+    el('div', { className: 'who' }, el('b', { textContent: c.name, className: c.name === '글쓴이' ? 'writer' : '' }), c.when, c.edited ? ' · 수정됨' : null),
     el('p', { textContent: c.text }),
     el('div', { className: 'act' }, btn('up', '추천', plus('up', 'u')), btn('down', '비추천', plus('down', 'd')),
-      el('button', { type: 'button', textContent: '답글', onclick: () => openReply(c, root || c) })));
+      el('button', { type: 'button', textContent: '답글', onclick: () => openReply(c, root || c) }),
+      me.keys[c.id] ? el('button', { type: 'button', textContent: '수정', onclick: () => openEdit(c) }) : null));
 }
 function drawComments() {
   const p = view.post; if (!p) return;
@@ -182,15 +185,44 @@ const reply = $('reply');
 const inReply = id => reply.querySelector('#' + id);   // 입력칸이 화면에서 빠져 있을 때도 찾기
 reply.remove();
 function openReply(c, root) {
-  if (view.to?.at === c.id) return closeReply();   // 한 번 더 누르면 닫기
-  view.to = { id: root.id, at: c.id };
+  if (view.to?.at === c.id && !view.to.edit) return closeReply();   // 한 번 더 누르면 닫기
+  if (view.to?.edit) inReply('replyText').value = '';
+  openBox({ id: root.id, at: c.id }, c.name + '에게 답글', '등록');
+}
+/* 내가 단 댓글 고치기: 답글 입력칸을 같이 써요 */
+function openEdit(c) {
+  if (view.to?.at === c.id && view.to.edit) return closeReply();
+  inReply('replyText').value = c.text;
+  openBox({ at: c.id, edit: c }, '내 댓글 수정', '저장');
+}
+function openBox(to, label, button) {
+  view.to = to;
   reply.remove();
-  inReply('replyTo').textContent = c.name + '에게 답글';
+  inReply('replyTo').textContent = label;
+  inReply('replySend').textContent = button;
   drawComments();
   inReply('replyText').focus({ preventScroll: true });
   reply.scrollIntoView({ block: 'nearest' });
 }
-function closeReply() { view.to = null; drawComments(); }
+function closeReply() {
+  if (view.to?.edit) inReply('replyText').value = '';
+  view.to = null; drawComments();
+}
+async function saveEdit() {
+  const v = view, id = v.to.edit.id, box = inReply('replyText'), text = box.value.trim();
+  if (!text || busy) return;
+  busy = true; inReply('replySend').disabled = true;
+  try {
+    await (await store).edit(v.post.id, id, text, me.keys[id]);
+    if (v === view) {
+      const c = v.visitors.find(x => x.id === id);
+      if (c) { c.text = text; c.edited = true; }
+      box.blur(); closeReply(); reveal(id);
+    }
+    toast('댓글을 고쳤어요.');
+  } catch { toast('못 고쳤어요. 잠시 뒤에 다시 눌러 주세요.'); }
+  busy = false; inReply('replySend').disabled = false;
+}
 function reveal(id) {
   const li = $('c-' + id);
   if (!li) return;
@@ -292,6 +324,7 @@ async function send(box, button, to) {
   busy = true; button.disabled = true;
   try {
     const c = await (await store).add(p.id, text, to, whoAmI(p.id));
+    if (c.secret) me.keys[c.id] = c.secret;   // 이 기기에서만 고칠 수 있게 하는 열쇠
     (counts[p.id] ??= {}).n = (counts[p.id].n || 0) + 1;
     me.lastAt = Date.now();
     if (!to) delete me.drafts[p.id];
@@ -307,7 +340,7 @@ async function send(box, button, to) {
   busy = false; button.disabled = false;
 }
 $('form').onsubmit = e => { e.preventDefault(); send($('text'), $('send'), null); };
-inReply('replyForm').onsubmit = e => { e.preventDefault(); send(inReply('replyText'), inReply('replySend'), view.to.id); };
+inReply('replyForm').onsubmit = e => { e.preventDefault(); view.to.edit ? saveEdit() : send(inReply('replyText'), inReply('replySend'), view.to.id); };
 
 $('preview').hidden = !isPreview;
 addEventListener('hashchange', route);

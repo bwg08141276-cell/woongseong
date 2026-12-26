@@ -3,6 +3,18 @@
 import { FIREBASE } from './config.js';
 
 const PAGE = 50;
+
+/* 내 댓글만 고칠 수 있게 하는 열쇠.
+   비밀값을 100번 섞은 결과(자물쇠)만 댓글에 저장하고, 고칠 때마다 한 단계 앞의 값을 보여 줘요.
+   앞의 값은 비밀값을 가진 기기만 알 수 있어서, 저장된 값을 남이 봐도 고칠 수 없어요 */
+const EDITS = 100;
+const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+const newSecret = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+async function chain(secret) {
+  const out = [secret];
+  for (let i = 0; i < EDITS; i++) out.push(hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(out[i]))));
+  return out;
+}
 export const isPreview = !FIREBASE;
 
 function localStore() {
@@ -22,8 +34,9 @@ function localStore() {
     },
     async add(id, text, to, who) {
       const c = { id: 'v' + Date.now(), text, to, who, at: Date.now(), up: 0, down: 0 };
-      all(id).push(c); await this.bump(id, 'n', 1); return { ...c };
+      all(id).push(c); await this.bump(id, 'n', 1); return { ...c, secret: 'preview' };
     },
+    async edit(id, cid, text) { const c = all(id).find(x => x.id === cid); if (!c) throw 0; c.text = text; c.edited = true; save(); },
     async voteComment(id, cid, key, by) { const c = all(id).find(x => x.id === cid); if (c) c[key] += by; save(); },
   };
 }
@@ -51,7 +64,7 @@ async function fireStore() {
       const q = [F.orderBy('createdAt'), ...(after ? [F.startAfter(after)] : []), F.limit(PAGE)];
       const { docs } = await F.getDocs(F.query(list(id), ...q));
       return {
-        items: docs.map(d => { const v = d.data(); return { id: d.id, text: v.text, to: v.to, who: v.who, up: v.up, down: v.down, at: v.createdAt.toMillis() }; }),
+        items: docs.map(d => { const v = d.data(); return { id: d.id, text: v.text, to: v.to, who: v.who, edited: v.edited, up: v.up, down: v.down, at: v.createdAt.toMillis() }; }),
         last: docs.at(-1) ?? after,
         more: docs.length === PAGE,
       };
@@ -64,11 +77,22 @@ async function fireStore() {
         batch.set(post(id), bumpData('n', 1), { merge: true });
         return batch.commit();
       };
-      try { await write({ who }); } catch (e) {
-        if (e.code !== 'permission-denied') throw e;
-        await write({}); who = undefined;   // 콘솔에 옛 규칙이 있으면 이름표 없이 저장
+      let secret = newSecret();
+      const key = (await chain(secret)).at(-1);
+      // 콘솔에 옛 규칙이 있으면 그 규칙이 받아 주는 만큼만 저장
+      const tries = [{ who, key }, { who }, {}];
+      for (let i = 0; ; i++) {
+        try { await write(tries[i]); ({ who } = tries[i]); if (i) secret = undefined; break; }
+        catch (e) { if (e.code !== 'permission-denied' || i === tries.length - 1) throw e; }
       }
-      return { id: ref.id, text, to, who, up: 0, down: 0, at: Date.now() };
+      return { id: ref.id, secret, text, to, who, up: 0, down: 0, at: Date.now() };
+    },
+    async edit(id, cid, text, secret) {
+      const ref = F.doc(list(id), cid);
+      const keys = await chain(secret);
+      const at = keys.indexOf((await F.getDoc(ref)).data()?.key);
+      if (at < 1) throw new Error('no key');
+      await F.updateDoc(ref, { text, key: keys[at - 1], edited: true });
     },
     async voteComment(id, cid, key, by) { await F.updateDoc(F.doc(list(id), cid), { [key]: F.increment(by) }); },
   };
